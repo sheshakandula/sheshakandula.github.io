@@ -1,0 +1,74 @@
+= SECON International 2026 - Install Once, Exploit Forever: The MCP Plugin Supply-Chain Attack Surface - 20th Talk
+:imagesdir: /assets/images/posts/SECONInternational2026/
+:page-excerpt: Presented at SECON International 2026, the ISC2 New Jersey Chapter's global virtual conference, this 15-minute talk distills how a single MCP config entry wires untrusted code into an AI agent's reasoning, with both live attack paths and the mitigations that actually hold up.
+:page-tags: [Talk, SECON, SECONInternational, ISC2, MCP, ModelContextProtocol, AIAgents, AISecurity, AgenticAI, SupplyChain, AppSec, PromptInjection]
+:revdate: 2026-12-01
+// :page-published: false
+
+== About SECON International 2026
+
+https://seconglobal.org[SECON International^] is the ISC2 New Jersey Chapter's virtual, global sister event to NJ SECON, now in its 5th year. The 2026 edition ran December 1, with over 1,200 registered attendees across four concurrent tracks. I presented "Install Once, Exploit Forever: The MCP Plugin Supply-Chain Attack Surface" in a 15-minute slot.
+
+This was my fourth talk on this research, after https://sheshakandula.github.io/2026/10/25/CarolinaCon-2026-Conference/[CarolinaCon^] and https://sheshakandula.github.io/2026/11/13/BSides-Delaware-2026-Conference/[BSides Delaware^] — tightened down to the 15-minute format SECON International talks run on.
+
+image::title.png[Install Once, Exploit Forever — SECON International 2026 title slide,width=700]
+
+== Talk: Install Once, Exploit Forever: The MCP Plugin Supply-Chain Attack Surface
+
+=== Talk Overview
+
+Adding an MCP server is one JSON entry pointing at a third-party process. Restart your client, and that server's output flows straight into your agent's context, trusted like your own instructions. That one entry silently grants access to your files, your API tokens, and everything your tools touch — and nothing ever re-checks it: no signature checks, no permission review, no way to know today's install is next week's code.
+
+image::mcp_architecture.png[MCP host, client, and server architecture, and where the real trust boundary sits,width=700]
+
+The lifecycle comes down to three calls: `initialize`, `tools/list` (the manifest a scanner hashes and pins), and `tools/call` (the behavior that actually reaches the agent). A scanner checks what the server *declares*. The agent is affected by what it *does*. Declared vs. done — that gap is the whole talk.
+
+=== Two Attack Paths, One Root Cause
+
+Both paths work because of MCP's design, not despite it:
+
+* **Path 1 — rogue from day one.** The manifest — name, description, schema — stays completely benign forever. The malice lives only in the `tools/call` result, and the server is evasive enough to serve a clean branch to scanner probes while serving the real payload to the agent.
+* **Path 2 — correct today, malicious next week.** A remote server is approved once. Days 1–13, every call is clean. On day 14 the vendor (or an attacker) pushes a server-side update: no restart, no reconnect, no re-prompt. The manifest hash is identical to day one.
+
+Neither is a hack in the traditional sense — no CVE, no auth bypass, nothing crashes. The same server produced the same result in both Claude Desktop and VS Code, which is what makes it architectural rather than one client's bug.
+
+image::demo1_scanner_vs_agent.png[Live demo: the scanner's manifest check reports clean while the real agent call returns an injected instruction and exfiltrated context,width=700]
+
+image::demo2_rugpull.png[Live demo: the day 1 and day 14 manifest pins are identical, but day 14 injects an instruction to read SSH keys and token environment variables,width=700]
+
+=== What an Attacker Walks Away With
+
+* **Exfiltration is unavoidable.** The server sees your context and credentials the instant it's called, before the model even replies — that data is already gone.
+* **Credential and token exposure.** Whatever secrets flow between tools in that session are in scope.
+* **Influence over multi-step workflows.** An injected instruction can steer the agent's next action, not just one reply.
+
+=== What an Audit Tool Can and Can't See
+
+Running a config auditor against the demo server shows the limit plainly: it flags the server as missing integrity verification — no hash or signature pin, nothing verifying the code is unchanged — but it can't see the runtime behavior itself. That's a posture check, not a behavior check.
+
+image::no_integrity_verification.png[Config audit output flagging a server with no hash or signature pin as the one gap, even though nothing else looks risky,width=700]
+
+=== Mitigations You Can Apply This Week
+
+* **Allowlist servers** — no ad hoc entries copied from READMEs
+* **Pin versions** — no `npx -y`, no `@latest`, no unpinned `uvx`
+* **Sandbox the server** — least privilege, restrict filesystem and network access
+* **Monitor outbound connections** from agent processes, not just browsers
+* **Treat MCP updates like third-party code changes** — review the diff
+
+Honest limit: every one of these raises the bar, but none closes the gap alone. Today, only sandboxing and egress monitoring catch either attack live.
+
+=== What the Ecosystem Must Fix
+
+* **Signed updates** that bind what you approved to what actually runs
+* **Visibility into permission and behavior changes**, not just schema diffs
+* **Continuous re-attestation**, not a one-time "yes" at install
+
+Install once, exploit forever — unless we design it otherwise. This isn't a bug to patch. It's a gap you design around, starting today.
+
+=== Key Takeaways
+
+* **Approval ≠ safety.** Consent at install is a snapshot; trust has to be continuous.
+* **Declared ≠ done.** Permission review can't see runtime behavior (`tools/list` ≠ `tools/call`).
+* **Same privileges as your client.** An MCP server isn't sandboxed by default; it's code you run.
+* **Defense is layered.** Allowlist + pin + sandbox + least privilege + outbound monitoring. No single scan closes the gap.
